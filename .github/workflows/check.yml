@@ -1,0 +1,23 @@
+name: Check phonebook
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: docker compose up --build -d --wait
+      - name: Check HTTP and persistence
+        run: |
+          curl -fsS localhost:8000/api/contacts -H 'Content-Type: application/json' -d '{"name":"Test","phone":"123","group_id":1}'
+          docker compose down
+          docker compose up -d --wait
+          curl -fsS localhost:8001/api/reports/groups | python -c 'import json,sys; assert [g["count"] for g in json.load(sys.stdin)] == [1,0,0]'
+      - if: always()
+        run: docker compose logs
