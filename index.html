@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Справочник</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="brand"><span data-icon="book"></span> Справочник</div>
+  <nav>
+    <button id="all"><i data-icon="people"></i>Все контакты <small></small></button>
+    <button id="report"><i data-icon="chart"></i>Отчёт</button>
+  </nav>
+  <div class="caption">Группы <button id="newGroup" title="Создать группу" data-icon="plus"></button></div>
+  <div id="groups"></div>
+  <footer><a href="/docs" target="_blank">API справочника ↗</a><a id="reportDocs" target="_blank">API отчётов ↗</a></footer>
+</aside>
+<main>
+  <header><h1>Все контакты</h1><button class="primary" id="newContact"><i data-icon="plus"></i>Добавить контакт</button></header>
+  <div id="searchBox"><i data-icon="search"></i><input id="search" type="search" maxlength="100" placeholder="Поиск по имени или телефону" aria-label="Поиск по имени или телефону"></div>
+  <p id="error" role="alert"></p>
+  <section id="content" aria-live="polite"></section>
+</main>
+<dialog>
+  <form>
+    <header><h2></h2><button type="button" class="cancel" title="Закрыть" data-icon="close"></button></header>
+    <div id="fields"></div>
+    <p id="warning" role="alert"></p>
+    <div class="actions"><button type="button" class="cancel">Отмена</button><button class="primary" id="save">Сохранить</button></div>
+  </form>
+</dialog>
+<template id="contactFields">
+  <label>Имя *<input name="name" required maxlength="100" autocomplete="off"></label>
+  <label>Телефон *<input name="phone" type="tel" required maxlength="32" placeholder="+7 (___) ___-__-__"></label>
+  <label>Электронная почта<input name="email" type="email" maxlength="254"></label>
+  <label>Группа *<select name="group_id" required></select></label>
+  <label>Примечание<textarea name="note" rows="3" maxlength="1000"></textarea></label>
+</template>
+</body>
+</html>
