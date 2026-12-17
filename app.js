@@ -58,6 +58,8 @@ async function request(url, method = "GET", data) {
 }
 
 function navigation() {
+  const group = groups.find(g => g.id === selected);
+  $("h1").textContent = selected === "report" ? "Отчёт по группам" : group?.name || "Все контакты";
   $("#all small").textContent = groups.reduce((sum, g) => sum + g.total, 0);
   $("#all").classList.toggle("active", selected === null);
   $("#report").classList.toggle("active", selected === "report");
@@ -126,7 +128,6 @@ async function refresh() {
     groups = updated;
     const group = groups.find(g => g.id === selected);
     if (!reporting && !group) selected = null;
-    $("h1").textContent = reporting ? "Отчёт по группам" : group?.name || "Все контакты";
     navigation();
     const params = new URLSearchParams({
       q: search.value
@@ -146,6 +147,8 @@ async function refresh() {
 function select(value) {
   selected = value;
   search.value = "";
+  content.replaceChildren();
+  navigation();
   refresh();
 }
 
