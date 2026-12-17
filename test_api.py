@@ -75,6 +75,52 @@ class PhonebookTests(unittest.TestCase):
         self.assertEqual(self.api.post("/api/contacts", json={}).status_code, 422)
         self.assertEqual(self.api.get("/api/contacts").json(), [])
 
+    def test_id_range(self):
+        for value in (0, -1, 2**63):
+            for response in (
+                self.api.get("/api/contacts", params={"group_id": value}),
+                self.api.delete(f"/api/groups/{value}"),
+                self.api.delete(f"/api/contacts/{value}"),
+                self.api.post("/api/contacts", json=self.contact | {"group_id": value}),
+            ):
+                self.assertEqual(response.status_code, 422)
+                self.assertIn("идентификатор", response.json()["detail"])
+        self.assertEqual(self.api.get(f"/api/contacts?group_id={2**63 - 1}").json(), [])
+
+    def test_field_limits(self):
+        data = dict(
+            self.contact,
+            name="А" * 100,
+            phone="1" * 32,
+            note="я" * 1000,
+            email="a" * 64 + "@" + "b." * 93 + "org",
+        )
+        self.assertEqual(len(data["email"]), 254)
+        self.assertEqual(self.api.post("/api/contacts", json=data).status_code, 201)
+        for key in ("name", "phone", "note", "email"):
+            changed = data | {key: data[key] + "1"}
+            self.assertEqual(
+                self.api.post("/api/contacts", json=changed).status_code, 422
+            )
+        self.assertEqual(len(self.api.get("/api/contacts").json()), 1)
+
+    def test_documented_errors(self):
+        for service in (main.app, reports.app):
+            schema = service.openapi()
+            detail = schema["components"]["schemas"]["ErrorResponse"]["properties"][
+                "detail"
+            ]
+            self.assertEqual(detail["type"], "string")
+            for path in schema["paths"].values():
+                for method in path.values():
+                    for status, response in method["responses"].items():
+                        if int(status) >= 400:
+                            content = response["content"]["application/json"]
+                            self.assertEqual(
+                                content["schema"]["$ref"],
+                                "#/components/schemas/ErrorResponse",
+                            )
+
     def test_restart(self):
         self.api.post("/api/contacts", json=self.contact)
         self.api.put("/api/groups/1", json={"name": "Дом"})

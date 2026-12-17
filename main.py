@@ -5,6 +5,7 @@ import re
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.getenv("PHONEBOOK_DB", ROOT / "data" / "phonebook.db"))
+MAX_ID = 2**63 - 1
+RecordId = Annotated[int, Field(gt=0, le=MAX_ID)]
 
 
 def digits(value: str) -> str:
@@ -51,6 +54,17 @@ async def lifespan(app):
 app = FastAPI(title="Телефонный справочник", lifespan=lifespan)
 
 
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+INVALID = {422: {"model": ErrorResponse, "description": "Ошибка входных данных"}}
+MISSING = {404: {"model": ErrorResponse, "description": "Запись не найдена"}}
+CONFLICT = {
+    409: {"model": ErrorResponse, "description": "Конфликт при изменении группы"}
+}
+
+
 class Input(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -70,7 +84,7 @@ class GroupSummary(Group):
 class ContactInput(Input):
     name: str = Field(min_length=1, max_length=100)
     phone: str = Field(min_length=1, max_length=32)
-    group_id: int = Field(gt=0, strict=True)
+    group_id: RecordId = Field(strict=True)
     email: str = Field(default="", max_length=254)
     note: str = Field(default="", max_length=1000)
 
@@ -103,6 +117,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
         "name": "Имя или название",
         "phone": "Телефон",
         "group_id": "Группа",
+        "contact_id": "Контакт",
         "email": "Электронная почта",
         "note": "Примечание",
         "q": "Поиск",
@@ -115,6 +130,8 @@ async def validation_error(request: Request, exc: RequestValidationError):
         message = f"{label} — максимум {err['ctx']['max_length']} символов."
     elif err["type"] == "value_error":
         message = str(err["ctx"]["error"])
+    elif field in ("group_id", "contact_id"):
+        message = f"{label} — недопустимый идентификатор."
     return JSONResponse({"detail": message}, status_code=422)
 
 
@@ -155,18 +172,32 @@ def save_group(data, group_id=None):
             raise HTTPException(409, "Группа с таким названием уже есть.") from None
 
 
-@app.post("/api/groups", status_code=201, summary="Создать группу")
+@app.post(
+    "/api/groups",
+    status_code=201,
+    summary="Создать группу",
+    responses=INVALID | CONFLICT,
+)
 def add_group(data: GroupInput) -> Group:
     return save_group(data)
 
 
-@app.put("/api/groups/{group_id}", summary="Переименовать группу")
-def rename_group(group_id: int, data: GroupInput) -> Group:
+@app.put(
+    "/api/groups/{group_id}",
+    summary="Переименовать группу",
+    responses=INVALID | CONFLICT | MISSING,
+)
+def rename_group(group_id: RecordId, data: GroupInput) -> Group:
     return save_group(data, group_id)
 
 
-@app.delete("/api/groups/{group_id}", status_code=204, summary="Удалить пустую группу")
-def delete_group(group_id: int):
+@app.delete(
+    "/api/groups/{group_id}",
+    status_code=204,
+    summary="Удалить пустую группу",
+    responses=INVALID | CONFLICT | MISSING,
+)
+def delete_group(group_id: RecordId):
     with database() as conn:
         try:
             require(
@@ -181,9 +212,13 @@ def delete_group(group_id: int):
             ) from None
 
 
-@app.get("/api/contacts", summary="Поиск по имени или телефону с фильтром по группе")
+@app.get(
+    "/api/contacts",
+    summary="Поиск по имени или телефону с фильтром по группе",
+    responses=INVALID,
+)
 def contacts(
-    q: str = Query("", max_length=100), group_id: int | None = None
+    q: str = Query("", max_length=100), group_id: RecordId | None = None
 ) -> list[Contact]:
     query = q.strip().casefold()
     number = digits(query) if re.fullmatch(r"[+0-9 ()-]+", query) else ""
@@ -222,7 +257,9 @@ def save_contact(data, contact_id=None):
             raise HTTPException(422, "Выберите существующую группу.") from None
 
 
-@app.post("/api/contacts", status_code=201, summary="Добавить контакт")
+@app.post(
+    "/api/contacts", status_code=201, summary="Добавить контакт", responses=INVALID
+)
 def add_contact(data: ContactInput) -> Contact:
     return save_contact(data)
 
@@ -230,13 +267,19 @@ def add_contact(data: ContactInput) -> Contact:
 @app.put(
     "/api/contacts/{contact_id}",
     summary="Изменить контакт или перенести его в другую группу",
+    responses=INVALID | MISSING,
 )
-def edit_contact(contact_id: int, data: ContactInput) -> Contact:
+def edit_contact(contact_id: RecordId, data: ContactInput) -> Contact:
     return save_contact(data, contact_id)
 
 
-@app.delete("/api/contacts/{contact_id}", status_code=204, summary="Удалить контакт")
-def delete_contact(contact_id: int):
+@app.delete(
+    "/api/contacts/{contact_id}",
+    status_code=204,
+    summary="Удалить контакт",
+    responses=INVALID | MISSING,
+)
+def delete_contact(contact_id: RecordId):
     with database() as conn:
         require(
             conn.execute(

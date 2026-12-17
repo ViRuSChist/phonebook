@@ -23,10 +23,16 @@ class GroupCount(BaseModel):
     count: int
 
 
+class ErrorResponse(BaseModel):
+    detail: str
+
+
 @app.get(
     "/api/reports/groups",
     summary="Число контактов в каждой группе, включая пустые",
-    responses={503: {"description": "Ошибка связи с основным сервисом"}},
+    responses={
+        503: {"model": ErrorResponse, "description": "Ошибка связи с основным сервисом"}
+    },
 )
 def report() -> list[GroupCount]:
     try:

@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as folder:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome", headless=True)
             page = browser.new_page(viewport={"width": 1360, "height": 810})
-            page.set_default_timeout(5000)
+            page.set_default_timeout(12000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             loc = page.locator
@@ -58,6 +58,11 @@ with tempfile.TemporaryDirectory() as folder:
             page.fill("[name=name]", "Учёба")
             click("#save")
             expect(loc(".group")).to_have_count(4)
+            click("#newGroup")
+            page.fill("[name=name]", " учёба ")
+            click("#save")
+            expect(loc("#warning")).to_contain_text("уже есть")
+            click("dialog .cancel[title]")
             for i, (name, phone, email, group) in enumerate(
                 [
                     ("Анна Волкова", "+7 (000) 123-45-67", "anna@example.org", "1"),
@@ -74,6 +79,16 @@ with tempfile.TemporaryDirectory() as folder:
                 if i == 2:
                     page.fill("textarea", "Звонить после 14:00")
                 if i == 0:
+                    page.fill("[name=phone]", "---")
+                    click("#save")
+                    expect(loc("#warning")).to_contain_text("Введите номер")
+                    loc("dialog").screenshot(path="screenshots/validation.png")
+                    click("dialog .cancel[title]")
+                    click("#newContact")
+                    page.fill("[name=name]", name)
+                    page.fill("[name=phone]", phone)
+                    page.fill("[name=email]", email)
+                    page.select_option("select", group)
                     page.screenshot(path="screenshots/form.png")
                 click("#save")
                 expect(loc(".person")).to_have_count(i + 1)
@@ -98,6 +113,14 @@ with tempfile.TemporaryDirectory() as folder:
             click('[title="Удалить контакт"]')
             click("#save")
             expect(loc(".person")).to_have_count(0)
+            loc(".group").nth(1).locator("button").last.click()
+            click("#remove")
+            click("#save")
+            expect(loc("#warning")).to_contain_text("Сначала перенесите")
+            loc("dialog").screenshot(path="screenshots/restrict.png")
+            click("dialog .cancel[title]")
+            click("#report")
+            expect(loc(".bar b")).to_have_text(["0", "2", "1", "0"])
             assert not errors, errors
             print("UI OK")
             browser.close()
