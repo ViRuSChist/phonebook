@@ -1,0 +1,11 @@
+.tools/
+.venv/
+__pycache__/
+data/
+*.db*
+*.zip
+*.docx
+*.log
+.env
+.ruff_cache/
+screenshots/
