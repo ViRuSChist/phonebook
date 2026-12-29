@@ -26,6 +26,7 @@ const palette = [
   ["#337da6", "#e1f4ff"]
 ];
 const colors = id => palette[(id - 1) % palette.length];
+// Имена и примечания могут содержать символы HTML.
 const escapeText = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">",
   "&gt;");
 const content = $("#content"),
@@ -51,6 +52,7 @@ async function request(url, method = "GET", data) {
     throw Error(url.startsWith(reportHost) ? "Сервис отчётов недоступен. Проверьте порт 8001." :
       "Нет связи со справочником. Проверьте подключение и повторите попытку.");
   }
+  // После удаления сервер возвращает пустой ответ.
   if (response.status === 204) return;
   const result = await response.json();
   if (!response.ok) throw Error(result.detail || "Ошибка сервера");
@@ -109,6 +111,7 @@ function showContacts(items) {
 }
 
 function showReport(items) {
+  // Сумму получаем из отчёта, а не из отфильтрованного списка.
   const total = items.reduce((sum, g) => sum + g.count, 0);
   content.innerHTML =
     `<div class="stats">Всего контактов<strong>${total}</strong></div>
@@ -117,6 +120,7 @@ function showReport(items) {
 }
 
 async function refresh() {
+  // При быстром вводе ответ на предыдущий запрос может прийти позже нового.
   const current = ++version;
   $("#error").textContent = "";
   const reporting = selected === "report";
@@ -147,6 +151,7 @@ async function refresh() {
 function select(value) {
   selected = value;
   search.value = "";
+  // Сразу убираем старый список на случай ошибки при загрузке нового.
   content.replaceChildren();
   navigation();
   refresh();
@@ -200,9 +205,11 @@ function groupForm(group) {
 function contactForm(contact) {
   if (!groups.length) return groupForm();
   openForm(contact ? "Изменить контакт" : "Новый контакт", $("#contactFields").innerHTML, async data => {
+    // Значение из select приходит строкой, API принимает целое число.
     data.group_id = Number(data.group_id);
     await request(contact ? "/api/contacts/" + contact.id : "/api/contacts", contact ? "PUT" :
       "POST", data);
+    // После переноса из выбранной группы открываем группу назначения.
     if (selected !== null) selected = data.group_id;
     search.value = "";
   });

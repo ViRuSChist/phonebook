@@ -1,5 +1,3 @@
-"""Основной сервис телефонного справочника."""
-
 import os
 import re
 import sqlite3
@@ -14,10 +12,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.getenv("PHONEBOOK_DB", ROOT / "data" / "phonebook.db"))
+# SQLite хранит идентификатор в знаковом 64-битном целом.
 MAX_ID = 2**63 - 1
 RecordId = Annotated[int, Field(gt=0, le=MAX_ID)]
 
 
+# При поиске сравниваем цифры, а в базе оставляем номер в исходном виде.
 def digits(value: str) -> str:
     return re.sub(r"\D", "", value)
 
@@ -27,9 +27,12 @@ def database():
     conn = sqlite3.connect(DB)
     try:
         conn.row_factory = sqlite3.Row
+        # Контроль внешних ключей включается отдельно для каждого соединения.
         conn.execute("PRAGMA foreign_keys=ON")
+        # Для поиска по русским именам используем casefold вместо SQLite lower.
         conn.create_function("fold", 1, str.casefold)
         conn.create_function("digits", 1, digits)
+        # При исключении контекст соединения откатит изменения.
         with conn:
             yield conn
     finally:
@@ -41,6 +44,7 @@ async def lifespan(app):
     DB.parent.mkdir(parents=True, exist_ok=True)
     with database() as conn:
         conn.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
+        # Не создаём заново группы, удалённые после первого запуска.
         if not conn.execute("PRAGMA user_version").fetchone()[0]:
             for name in ("Семья", "Работа", "Друзья"):
                 conn.execute(
@@ -111,6 +115,7 @@ class Contact(ContactInput):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    # В форме выводится одна ошибка за раз.
     err = exc.errors()[0]
     field = err["loc"][-1]
     labels = {
@@ -135,6 +140,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": message}, status_code=422)
 
 
+# Если RETURNING не вернул строку, записи с таким id нет.
 def require(row, entity):
     if row is None:
         raise HTTPException(404, f"{entity} отсутствует в справочнике.")
@@ -144,6 +150,7 @@ def require(row, entity):
 @app.get("/api/groups", summary="Список групп с числом контактов")
 def groups() -> list[GroupSummary]:
     with database() as conn:
+        # У пустой группы c.id равен NULL, поэтому count(c.id) даёт ноль.
         return [
             dict(row)
             for row in conn.execute("""
@@ -154,6 +161,7 @@ def groups() -> list[GroupSummary]:
 
 
 def save_group(data, group_id=None):
+    # Храним написание для вывода и отдельный ключ для проверки совпадений.
     values = (data.name, data.name.casefold())
     with database() as conn:
         try:
@@ -206,6 +214,7 @@ def delete_group(group_id: RecordId):
                 ).fetchone(),
                 "Группа",
             )
+        # При наличии контактов SQLite запрещает удаление группы.
         except sqlite3.IntegrityError:
             raise HTTPException(
                 409, "Сначала перенесите контакты в другую группу."
@@ -221,7 +230,9 @@ def contacts(
     q: str = Query("", max_length=100), group_id: RecordId | None = None
 ) -> list[Contact]:
     query = q.strip().casefold()
+    # В запросе «Иван 2» цифра 2 не должна искать совпадения по телефону.
     number = digits(query) if re.fullmatch(r"[+0-9 ()-]+", query) else ""
+    # Условие группы относится сразу к обоим вариантам поиска.
     sql = """SELECT * FROM contacts WHERE
              (instr(fold(name), :q)>0 OR (:num!='' AND instr(digits(phone), :num)>0))"""
     if group_id is not None:
@@ -247,6 +258,7 @@ def save_contact(data, contact_id=None):
                     fields,
                 )
             else:
+                # При переносе меняется group_id, идентификатор контакта сохраняется.
                 row = conn.execute(
                     """UPDATE contacts SET name=:name,phone=:phone,
                     email=:email,note=:note,group_id=:group_id WHERE id=:id RETURNING *""",

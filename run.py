@@ -1,5 +1,3 @@
-"""Локальный запуск без Docker. Остановка обоих сервисов — Ctrl+C."""
-
 import subprocess
 import sys
 import time
@@ -11,6 +9,7 @@ from urllib.request import urlopen
 def start():
     processes = []
     try:
+        # Оба процесса используют тот же Python, которым запустили run.py.
         for module, port in (("main", 8000), ("reports", 8001)):
             processes.append(
                 subprocess.Popen(
@@ -31,6 +30,7 @@ def start():
             time.sleep(0.5)
             if not opened:
                 try:
+                    # Открываем страницу, когда готовы оба сервиса.
                     for port in (8000, 8001):
                         with urlopen(
                             f"http://127.0.0.1:{port}/openapi.json", timeout=1
@@ -44,6 +44,7 @@ def start():
     except KeyboardInterrupt:
         pass
     finally:
+        # При выходе освобождаем оба порта, даже если один процесс уже остановился.
         for process in processes:
             if process.poll() is None:
                 process.terminate()

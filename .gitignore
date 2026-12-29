@@ -9,3 +9,5 @@ data/
 .env
 .ruff_cache/
 screenshots/
+*.pdf
+/К сдаче/
